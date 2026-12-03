@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Extended PQ Signer</title>
+    <link rel="icon" href="icons/favicon-32x32.png" />
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M12 7.09615C9.16927 7.09615 6.56678 6.12616 4.5 4.5C6.12299 6.56678 7.09615 9.16927 7.09615 12C7.09615 14.8307 6.12299 17.4332 4.5 19.5C6.56678 17.877 9.16927 16.9038 12 16.9038C14.8307 16.9038 17.4332 17.8738 19.5 19.5C17.877 17.4332 16.9038 14.8307 16.9038 12C16.9038 9.16927 17.8738 6.56678 19.5 4.5C17.4364 6.12299 14.8307 7.09615 12 7.09615Z"
+            fill="#00BC84"
+          />
+        </svg>
+        <h1>Extended PQ Signer</h1>
+        <span class="tag">Post-quantum</span>
+      </header>
+
+      <section id="setup" hidden>
+        <form id="setup-form">
+          <div class="segment" role="radiogroup" aria-label="Create or restore a key">
+            <label><input type="radio" name="mode" value="create" checked /><span>Create a new key</span></label>
+            <label><input type="radio" name="mode" value="restore" /><span>Restore from phrase</span></label>
+          </div>
+
+          <div id="create-block">
+            <p class="callout warning">
+              Write these 24 words down on paper. They are the only way to recover this key, and anyone who has them
+              has the key.
+            </p>
+            <ol id="phrase" class="phrase"></ol>
+            <label class="check"><input type="checkbox" id="saved" /> I wrote the recovery phrase down.</label>
+          </div>
+
+          <div id="restore-block" hidden>
+            <label class="field">
+              <span>Recovery phrase (24 words)</span>
+              <textarea id="restore-phrase" rows="4" autocomplete="off" spellcheck="false"></textarea>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Password (asked for at every signature)</span>
+            <input id="password" type="password" autocomplete="new-password" />
+          </label>
+          <label class="field">
+            <span>Repeat the password</span>
+            <input id="password-repeat" type="password" autocomplete="new-password" />
+          </label>
+
+          <p id="setup-error" class="callout error" role="alert"></p>
+          <div class="actions">
+            <button type="submit" class="button green">Save key</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="home" hidden>
+        <dl class="panel">
+          <dt>Your account (Safe)</dt>
+          <dd id="safe-address"></dd>
+          <dt>Status</dt>
+          <dd id="safe-status">…</dd>
+          <dt>Account balance</dt>
+          <dd id="safe-balance">…</dd>
+          <dt>Sender wallet (pays gas)</dt>
+          <dd id="sender-address"></dd>
+          <dt>Sender wallet balance</dt>
+          <dd id="sender-balance">…</dd>
+          <dt>Public key</dt>
+          <dd id="public-key"></dd>
+        </dl>
+
+        <form id="create-form" hidden>
+          <p class="callout info">
+            Creating the account sends up to four transactions from the sender wallet. Send it a little USDC for gas
+            first.
+          </p>
+          <label class="field">
+            <span>Password</span>
+            <input id="create-password" type="password" autocomplete="current-password" />
+          </label>
+          <div class="actions">
+            <button type="submit" id="create-button" class="button green">Create account</button>
+          </div>
+        </form>
+        <p id="home-status" class="callout info" role="status"></p>
+        <p id="home-error" class="callout error" role="alert"></p>
+
+        <form id="network-form">
+          <label class="field">
+            <span>Network (RPC URL)</span>
+            <input id="rpc-url" type="url" autocomplete="off" spellcheck="false" />
+          </label>
+          <div class="actions">
+            <button type="submit" class="button grey">Save network</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="approve" hidden>
+        <p class="muted"><strong id="origin"></strong> <span id="asks">asks for your signature.</span></p>
+        <h2 id="action-title"></h2>
+        <p id="action" class="small mono"></p>
+        <dl id="fields" class="panel"></dl>
+        <details id="raw" hidden>
+          <summary class="small">Exactly what is signed</summary>
+          <dl id="raw-fields" class="panel"></dl>
+        </details>
+        <form id="approve-form">
+          <label class="field" id="approve-password-field">
+            <span>Password</span>
+            <input id="approve-password" type="password" autocomplete="current-password" autofocus />
+          </label>
+          <p id="approve-error" class="callout error" role="alert"></p>
+          <div class="actions">
+            <button type="button" id="reject-button" class="button grey">Reject</button>
+            <button type="submit" id="sign-button" class="button green">Sign</button>
+          </div>
+        </form>
+      </section>
+
+      <p id="closed" class="callout info" hidden>This request is no longer open. You can close this window.</p>
+    </main>
+    <script type="module" src="dist/ui.js"></script>
+  </body>
+</html>

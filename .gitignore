@@ -1,0 +1,6 @@
+node_modules/
+extension/dist/
+e2e/dist/
+contracts/out/
+contracts/cache/
+build/

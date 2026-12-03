@@ -1,0 +1,22 @@
+[profile.default]
+solc_version = "0.8.36"
+evm_version = "osaka"
+optimizer = true
+optimizer_runs = 200
+via_ir = true
+src = "src"
+test = "test"
+out = "out"
+libs = []
+# No metadata in the bytecode: the extension computes contract addresses from
+# these bytes (extension/src/bytecode.gen.ts), so they must change only when
+# the code does.
+bytecode_hash = "none"
+cbor_metadata = false
+fs_permissions = [{ access = "read", path = "../vectors" }]
+# SafeWithSlhDsaOwner.t.sol runs `node test/sign-safe-tx.ts` to sign with the
+# extension's code, on a fork of Arc.
+ffi = true
+
+[rpc_endpoints]
+arc = "https://rpc.mainnet.arc.io"

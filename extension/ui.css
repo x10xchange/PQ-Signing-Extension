@@ -1,0 +1,328 @@
+/* Follows the Extended exchange design system (dark theme): same colour
+   tokens, Inter, and the button, input, dialog and callout shapes. */
+
+@font-face {
+  font-family: 'Inter';
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/inter-regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 500 600;
+  font-display: swap;
+  src: url('fonts/inter-medium.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: dark;
+  --black: #000000;
+  --white: #e8e8e8;
+  --white-a4: #ffffff0a;
+  --white-a8: #ffffff14;
+  --white-a16: #ffffff29;
+  --white-a24: #ffffff3d;
+  --white-a48: #ffffff7a;
+  --white-a64: #ffffffa3;
+  --green: #00bc84;
+  --green-80: #049e70;
+  --green-90: #068a63;
+  --green-100: #027352;
+  --green-a10: rgba(0, 188, 132, 0.1);
+  --green-a20: rgba(0, 188, 132, 0.2);
+  --red: #ff4063;
+  --red-a10: #ff40631a;
+  --yellow: #fba600;
+  --yellow-a10: #fba6001a;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  padding: 24px 16px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--black);
+  color: var(--white);
+  font: 400 14px/20px Inter, system-ui, sans-serif;
+}
+
+main {
+  width: 100%;
+  max-width: 400px;
+  padding: 16px;
+  background: var(--white-a4);
+  border-radius: 16px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+header h1 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 550;
+}
+.tag {
+  margin-left: auto;
+  padding: 4px 8px;
+  border: 1px solid var(--white-a16);
+  border-radius: 9999px;
+  color: var(--white-a48);
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 500;
+  letter-spacing: 0.025rem;
+  text-transform: uppercase;
+}
+
+h2 {
+  margin: 12px 0 2px;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 550;
+}
+p {
+  margin: 0 0 12px;
+}
+.muted {
+  color: var(--white-a64);
+}
+.muted strong {
+  color: var(--white);
+  font-weight: 500;
+}
+.small {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--white-a48);
+}
+.mono {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* Callout */
+.callout {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.callout:empty {
+  display: none;
+}
+.callout.info {
+  color: var(--white-a64);
+  background: var(--white-a8);
+}
+.callout.success {
+  color: var(--green);
+  background: var(--green-a10);
+}
+.callout.warning {
+  color: var(--yellow);
+  background: var(--yellow-a10);
+}
+.callout.error {
+  color: var(--red);
+  background: var(--red-a10);
+}
+
+/* Field list of a request, and other boxed values */
+.panel {
+  margin: 12px 0;
+  padding: 4px 12px;
+  background: var(--white-a4);
+  border-radius: 8px;
+}
+.panel dt {
+  padding-top: 8px;
+  color: var(--white-a48);
+  font-size: 12px;
+  line-height: 16px;
+}
+.panel dd {
+  margin: 0;
+  padding: 2px 0 8px;
+  border-bottom: 1px solid var(--white-a8);
+  font: 13px/18px var(--mono);
+  overflow-wrap: anywhere;
+}
+.panel dd:last-child {
+  border-bottom: 0;
+}
+
+details summary {
+  cursor: pointer;
+}
+
+/* Text input */
+.field {
+  display: block;
+  margin-top: 12px;
+}
+.field > span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--white-a48);
+  font-size: 12px;
+  line-height: 16px;
+}
+.field input,
+.field textarea {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  background: var(--white-a8);
+  border: 1.5px solid transparent;
+  border-radius: 8px;
+  outline: none;
+  color: var(--white);
+  caret-color: var(--green);
+  font: inherit;
+  resize: vertical;
+}
+.field textarea {
+  font: 13px/18px var(--mono);
+}
+.field input:hover,
+.field textarea:hover,
+.field input:focus,
+.field textarea:focus {
+  background: var(--white-a16);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  color: var(--white-a64);
+}
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+/* Segment group: two radios shown as tabs */
+.segment {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: var(--white-a4);
+  border-radius: 8px;
+}
+.segment label {
+  position: relative;
+}
+.segment input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.segment span {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--white-a48);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+  text-align: center;
+}
+.segment input:checked + span {
+  background: var(--white-a8);
+  color: var(--white);
+}
+.segment input:focus-visible + span {
+  outline: 1.5px solid var(--green);
+}
+
+/* Recovery phrase */
+.phrase {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: word;
+}
+.phrase li {
+  counter-increment: word;
+  padding: 6px 8px;
+  background: var(--white-a8);
+  border-radius: 6px;
+  font: 13px/16px var(--mono);
+}
+.phrase li::before {
+  content: counter(word);
+  display: inline-block;
+  width: 18px;
+  color: var(--white-a48);
+  font-size: 11px;
+}
+
+/* Buttons */
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.button {
+  width: 100%;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--white);
+  font: 500 15px/20px Inter, system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.button:focus-visible {
+  outline: 1.5px solid var(--white-a64);
+  outline-offset: 2px;
+}
+.button.green {
+  background: var(--green-90);
+}
+.button.green:hover {
+  background: var(--green-80);
+}
+.button.green:active {
+  background: var(--green-100);
+}
+.button.grey {
+  background: var(--white-a4);
+}
+.button.grey:hover {
+  background: var(--white-a8);
+}
+.button.grey:active {
+  background: var(--white-a16);
+}
+.button:disabled,
+.button:disabled:hover {
+  background: var(--green-a20);
+  color: var(--white-a24);
+  cursor: not-allowed;
+}

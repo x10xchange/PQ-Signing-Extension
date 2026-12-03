@@ -1,0 +1,29 @@
+{
+  "name": "pq-signing-extension",
+  "version": "0.0.2",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild extension/src/background.ts extension/src/ui.ts --bundle --format=esm --target=chrome116 --outdir=extension/dist && esbuild extension/src/inpage.ts extension/src/relay.ts --bundle --format=iife --target=chrome116 --outdir=extension/dist",
+    "bytecode": "forge build --root contracts && node scripts/bytecode.mjs",
+    "typecheck": "tsc",
+    "test": "node --test extension/test/core.test.ts",
+    "vectors": "node vectors/make.ts",
+    "e2e": "npm run build && esbuild client/pq-signer-client.ts --bundle --format=esm --outfile=e2e/dist/client.js && node e2e/e2e.mjs",
+    "e2e:lifecycle": "npm run build && node e2e/lifecycle.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
+    "@scure/bip39": "2.4.0",
+    "viem": "2.56.8"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.3.9",
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.65.2",
+    "typescript": "7.0.2"
+  }
+}

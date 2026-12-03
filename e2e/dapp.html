@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Demo dapp</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
+      input { width: 100%; box-sizing: border-box; padding: 6px; font: 13px ui-monospace, monospace; }
+      label { display: block; margin-top: 12px; }
+      button { margin: 12px 8px 0 0; padding: 6px 12px; }
+      pre { background: #f2f2f2; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <h1>Demo dapp</h1>
+    <p>
+      A stand-in for "some other dapp". It finds wallets the standard way (EIP-6963) and talks to the Extended PQ
+      Signer like any wallet (EIP-1193). It knows nothing about Safe or SLH-DSA.
+    </p>
+    <p>Wallet: <strong id="wallet">not found</strong> · Account: <strong id="account">not connected</strong></p>
+    <button id="connect">Connect</button>
+
+    <label>To <input id="to" value="0x000000000000000000000000000000000000bEEF" /></label>
+    <label>Amount (USDC, the chain's native token) <input id="amount" value="0.1" /></label>
+    <label>Call data (leave 0x for a plain payment) <input id="data" value="0x" /></label>
+    <button id="send">Send transaction</button>
+    <pre id="log" aria-live="polite"></pre>
+
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const log = (text) => ($('log').textContent = text)
+
+      window.addEventListener('eip6963:announceProvider', (event) => {
+        if (event.detail.info.rdns !== 'exchange.extended.pq-signer') return
+        window.wallet = event.detail.provider
+        $('wallet').textContent = event.detail.info.name
+      })
+      window.dispatchEvent(new Event('eip6963:requestProvider'))
+
+      $('connect').onclick = async () => {
+        try {
+          const [account] = await window.wallet.request({ method: 'eth_requestAccounts' })
+          window.account = account
+          $('account').textContent = account
+        } catch (error) {
+          log(`Connect failed: ${error.message}`)
+        }
+      }
+
+      $('send').onclick = async () => {
+        try {
+          const [whole, fraction = ''] = $('amount').value.split('.')
+          const wei = BigInt(whole + fraction.padEnd(18, '0').slice(0, 18))
+          const hash = await window.wallet.request({
+            method: 'eth_sendTransaction',
+            params: [{ from: window.account, to: $('to').value, value: '0x' + wei.toString(16), data: $('data').value }],
+          })
+          log(`Sent: ${hash}\nWaiting for it to be mined…`)
+          for (;;) {
+            const receipt = await window.wallet.request({ method: 'eth_getTransactionReceipt', params: [hash] })
+            if (receipt) return log(`Sent: ${hash}\nMined in block ${parseInt(receipt.blockNumber)}: ${receipt.status === '0x1' ? 'success' : 'failed'}`)
+            await new Promise((resolve) => setTimeout(resolve, 1000))
+          }
+        } catch (error) {
+          log(`Failed (${error.code}): ${error.message}`)
+        }
+      }
+    </script>
+  </body>
+</html>
