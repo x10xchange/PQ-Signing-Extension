@@ -1,26 +1,26 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// SLH-DSA-SHA2-128s (FIPS 205) signature verification, pure mode with a
-/// context string: M' = 0x00 || len(ctx) || ctx || message.
-/// Parameters: n=16, h=63, d=7, h'=9, a=12, k=14, w=16. About 0.95M gas.
+/// SLH-DSA-SHA2-128s (FIPS 205) signature verification, pure mode with an
+/// empty context string: M' = 0x00 || 0x00 || message. The same check as
+/// Arc's precompile. Parameters: n=16, h=63, d=7, h'=9, a=12, k=14, w=16.
+/// About 0.95M gas.
 ///
-/// NOT AUDITED.
+/// NOT AUDITED, and not part of the account on Arc: the signer contract
+/// calls Arc's precompile. This contract stands in for the precompile on a
+/// local fork (test/PrecompileStandIn.sol), and is the starting point for a
+/// chain that has no precompile.
 ///
 /// Every F/H/T call hashes PK.seed || 48 zero bytes || ADRSc(22) || input
 /// through the SHA-256 precompile and keeps the first 16 bytes. Values are
 /// held left-aligned in a word.
 contract SlhDsaSha2128sVerifier {
     /// `pk` is PK.seed || PK.root. Returns false for any invalid input.
-    function verify(bytes32 pk, bytes calldata ctx, bytes calldata message, bytes calldata sig)
-        external
-        view
-        returns (bool ok)
-    {
-        if (sig.length != 7856 || ctx.length > 255) return false;
+    function verify(bytes32 pk, bytes calldata message, bytes calldata sig) external view returns (bool ok) {
+        if (sig.length != 7856) return false;
         bytes16 r = bytes16(sig[0:16]);
         // H_msg = MGF1-SHA-256(R || PK.seed || SHA-256(R || PK.seed || PK.root || M'), 30)
-        bytes32 inner = sha256(abi.encodePacked(r, pk, bytes1(0), uint8(ctx.length), ctx, message));
+        bytes32 inner = sha256(abi.encodePacked(r, pk, bytes2(0), message));
         uint256 digest = uint256(sha256(abi.encodePacked(r, bytes16(pk), inner, uint32(0))));
         assembly ("memory-safe") {
             function hashN(ptr, len) -> out {

@@ -6,6 +6,7 @@
 //   CHROMIUM_PATH=... node e2e/watch.mjs <public key hex> <dapp url> [seconds] [screenshot path]
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+import { PUBLIC_KEY_FIELD } from '../extension/src/core.ts'
 
 const [publicKey, url, seconds = '40', screenshot] = process.argv.slice(2)
 const extensionDir = fileURLToPath(new URL('../extension', import.meta.url))
@@ -20,7 +21,7 @@ try {
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
   await worker.evaluate(
     (state) => chrome.storage.local.set(state),
-    { publicKey: publicKey.replace(/^0x/, ''), connected: [new URL(url).origin] },
+    { [PUBLIC_KEY_FIELD]: publicKey.replace(/^0x/, ''), connected: [new URL(url).origin] },
   )
 
   // Wrap the provider before the dapp sees it.

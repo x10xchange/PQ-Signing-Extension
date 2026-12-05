@@ -7,6 +7,7 @@ interface Vm {
     function createSelectFork(string calldata urlOrAlias) external returns (uint256);
     function ffi(string[] calldata command) external returns (bytes memory);
     function deal(address account, uint256 balance) external;
+    function etch(address target, bytes calldata code) external;
     function prank(address sender) external;
     function expectRevert() external;
     function toString(address value) external pure returns (string memory);

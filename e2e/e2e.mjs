@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { POLICY, bytesToHex, digestOf, hexToBytes, keysFromPhrase, parseRequest, verify } from '../extension/src/core.ts'
+import { POLICY, PUBLIC_KEY_FIELD, bytesToHex, digestOf, hexToBytes, keysFromPhrase, parseRequest, verify } from '../extension/src/core.ts'
 
 const PHRASE = `${'abandon '.repeat(23)}art`
 const PASSWORD = 'correct horse battery'
@@ -134,6 +134,24 @@ try {
   assert.equal(digest, `0x${bytesToHex(expected)}`)
   assert.ok(verify(hexToBytes(signature.slice(2)), expected, keys.publicKey))
   console.log(`ok  the signature (${(signature.length - 2) / 2} bytes) verifies outside the browser`)
+
+  // An install from a version that made the key another way: it stored the
+  // phrase, and its public key under another name. The password is enough.
+  await worker.evaluate(
+    (field) => chrome.storage.local.remove(field).then(() => chrome.storage.local.set({ publicKey: '00'.repeat(32) })),
+    PUBLIC_KEY_FIELD,
+  )
+  await assert.rejects(call('getPublicKey'), /not set up/)
+  await setup.reload()
+  await setup.waitForSelector('#update:not([hidden])')
+  await setup.fill('#update-password', 'not the password')
+  await setup.click('#update-form button[type=submit]')
+  await setup.waitForFunction(() => document.getElementById('update-error').textContent.includes('Wrong password'))
+  await setup.fill('#update-password', PASSWORD)
+  await setup.click('#update-form button[type=submit]')
+  await setup.waitForSelector('#home:not([hidden])')
+  assert.equal(await call('getPublicKey'), `0x${bytesToHex(keys.publicKey)}`)
+  console.log('ok  an install with a key from an earlier version updates with the password alone')
 } finally {
   await context.close()
   server.close()

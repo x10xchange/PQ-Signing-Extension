@@ -1,8 +1,8 @@
 // Key derivation, the encrypted vault, the signing policy and the signature.
 // No chrome.* calls here, so `npm test` runs all of it in Node.
-import { hkdf } from '@noble/hashes/hkdf.js'
-import { sha256 } from '@noble/hashes/sha2.js'
-import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js'
+import { expand, extract } from '@noble/hashes/hkdf.js'
+import { sha512 } from '@noble/hashes/sha2.js'
+import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js'
 import { slh_dsa_sha2_128s as slh } from '@noble/post-quantum/slh-dsa.js'
 import { generateMnemonic, mnemonicToSeedSync, validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
@@ -11,26 +11,49 @@ import { hashTypedData } from 'viem'
 export { bytesToHex, hexToBytes }
 
 /**
- * FIPS 205 context string of every signature this extension makes. The Rust
- * and Solidity verifiers must use the same bytes. It keeps these signatures
- * apart from any other use of the same key.
+ * Every signature this extension makes is over this label followed by the
+ * 32-byte EIP-712 hash, with an empty FIPS 205 context string. That is the
+ * form Arc's precompile checks (it takes no context string), and any
+ * standard verifier accepts it. The label keeps these signatures apart from
+ * any other use of the same key. The signer contract and the engine must use
+ * the same bytes.
  */
-export const SIGNING_CONTEXT = utf8ToBytes('extended-exchange/eip712/v1')
+export const SIGNING_LABEL = utf8ToBytes('extended-exchange/eip712/v2')
 
-// Changing this label changes every key. Recovery from a phrase depends on it.
-const KEY_LABEL = 'extended-pq-signer/slh-dsa-sha2-128s/v1'
+/** The bytes that are signed for an EIP-712 hash. */
+export const signedMessage = (digest: Uint8Array) => concatBytes(SIGNING_LABEL, digest)
+
+// The key follows from the phrase as ERC-8499 (draft, "Hash-Based Key
+// Derivation from BIP-39") specifies for account 0: hash functions only, no
+// BIP-32 step. Changing any of these bytes changes every key. Recovery from a
+// phrase depends on them.
+const ROOT_SALT = 'HBKD/v1'
+const KEY_TYPE = 'SLH-DSA-SHA2-128s'
+const SEED_BYTES = 48 // SK.seed || SK.prf || PK.seed, the inputs of FIPS 205 key generation
+// 0x01 (a stateless key) || be32(account 0) || be16(seed length) || len8(key type) || key type
+const SEED_INFO = concatBytes(Uint8Array.of(1, 0, 0, 0, 0, 0, SEED_BYTES, KEY_TYPE.length), utf8ToBytes(KEY_TYPE))
+
+/**
+ * The chrome.storage.local field that holds the public key. It names the
+ * derivation: a key stored by a version that derived keys another way is
+ * never read, and such an install asks for setup again.
+ */
+export const PUBLIC_KEY_FIELD = 'publicKey/erc-8499'
 
 export const newPhrase = () => generateMnemonic(wordlist, 256)
 
+/** A typed phrase in the form BIP-39 hashes: lower case, single spaces. */
+export const normalizePhrase = (phrase: string) => phrase.trim().toLowerCase().split(/\s+/).join(' ')
+
 /** The SLH-DSA-SHA2-128s key pair of a 24-word recovery phrase. */
 export function keysFromPhrase(phrase: string) {
-  const words = phrase.trim().split(/\s+/).join(' ')
+  const words = normalizePhrase(phrase)
   if (words.split(' ').length !== 24 || !validateMnemonic(words, wordlist)) {
     throw new Error('The recovery phrase is not valid.')
   }
-  // BIP-39 seed (no passphrase), then HKDF to the 48-byte FIPS 205 key seed.
-  const seed = hkdf(sha256, mnemonicToSeedSync(words), undefined, utf8ToBytes(KEY_LABEL), 48)
-  return slh.keygen(seed)
+  // BIP-39 seed (no passphrase), then HKDF-SHA-512: extract the root, expand the key's seed.
+  const root = extract(sha512, mnemonicToSeedSync(words), utf8ToBytes(ROOT_SALT))
+  return slh.keygen(expand(sha512, root, SEED_INFO, SEED_BYTES))
 }
 
 // ---- Vault: the phrase, encrypted under the user's password ----
@@ -267,21 +290,21 @@ export const digestOf = (request: SignRequest): Uint8Array =>
   hexToBytes(hashTypedData(request.typedData as never).slice(2))
 
 /**
- * SLH-DSA-SHA2-128s signature (7,856 bytes) over the EIP-712 hash. The
- * signature is verified before it is returned, so a faulty computation
- * never leaves the extension.
+ * SLH-DSA-SHA2-128s signature (7,856 bytes) for the EIP-712 hash (see
+ * `SIGNING_LABEL`). The signature is verified before it is returned, so a
+ * faulty computation never leaves the extension.
  */
 export function sign(request: SignRequest, keys: { publicKey: Uint8Array; secretKey: Uint8Array }) {
   const digest = digestOf(request)
-  const signature = slh.sign(digest, keys.secretKey, { context: SIGNING_CONTEXT })
-  if (!slh.verify(signature, digest, keys.publicKey, { context: SIGNING_CONTEXT })) {
+  const signature = slh.sign(signedMessage(digest), keys.secretKey)
+  if (!verify(signature, digest, keys.publicKey)) {
     throw new Error('The signature failed its own check.')
   }
   return { digest, signature }
 }
 
 export const verify = (signature: Uint8Array, digest: Uint8Array, publicKey: Uint8Array) =>
-  slh.verify(signature, digest, publicKey, { context: SIGNING_CONTEXT })
+  slh.verify(signature, signedMessage(digest), publicKey)
 
 // ---- A request while it waits for the user (kept in chrome.storage.session) ----
 

@@ -1,7 +1,9 @@
 // Dry run of the account lifecycle on a real chain, without sending anything:
-// asks the node to simulate creating the account of a test key and one payment
-// from its Safe (eth_simulateV1). Shows that the chain's own EVM accepts our
-// contracts, and what each step costs.
+// asks the node to simulate creating the account of a test key, a payment with
+// a tampered signature and a payment with the right one (eth_simulateV1).
+// This is the check that runs Arc's own precompile: it shows that the chain
+// accepts our contracts and signatures, refuses a wrong one, and what each
+// step costs.
 //
 //   node scripts/preflight.ts [rpc url]        (default: Arc mainnet)
 import { formatEther, formatGwei, parseEther } from 'viem'
@@ -28,10 +30,17 @@ const sender = senderAccount(TEST_PHRASE).address
 const steps = await deploymentSteps(reader, publicKey)
 const payment = { to: RECIPIENT, value: parseEther('0.1'), data: '0x' } as const
 const { signature } = sign(parseRequest(safeTxTypedData(chainId, safe, payment, 0n)), keys)
+const tampered = signature.slice()
+tampered[4000] ^= 1
 
 const { results } = await reader.simulateCalls({
   account: sender,
-  calls: [...steps, { to: safe, data: execCalldata(payment, signer, signature) }],
+  calls: [
+    ...steps,
+    // The tampered one first: it must fail and leave the Safe's nonce alone.
+    { to: safe, data: execCalldata(payment, signer, tampered) },
+    { to: safe, data: execCalldata(payment, signer, signature) },
+  ],
   stateOverrides: [
     { address: sender, balance: parseEther('10') },
     { address: safe, balance: parseEther('1') },
@@ -39,14 +48,22 @@ const { results } = await reader.simulateCalls({
 })
 
 const gasPrice = await reader.getGasPrice()
-const labels = [...steps.map((s) => `create ${s.label}`), 'payment from the Safe']
+const labels = [...steps.map((s) => `create ${s.label}`), 'payment with a tampered signature', 'payment from the Safe']
 let creationGas = 0n
+let failed = false
 console.log(`chain ${chainId}, gas price ${formatGwei(gasPrice)} gwei`)
 results.forEach((result, index) => {
+  const mustFail = index === steps.length
+  const succeeded = result.status === 'success'
   const cost = formatEther(result.gasUsed * gasPrice)
-  console.log(`${result.status === 'success' ? 'ok  ' : 'FAIL'} ${labels[index]}: ${result.gasUsed} gas, ${cost} USDC`)
-  if (result.status !== 'success') console.log(`     ${result.error?.message}`)
+  if (mustFail) {
+    console.log(`${succeeded ? 'FAIL' : 'ok  '} ${labels[index]}: ${succeeded ? 'ACCEPTED' : 'refused'}`)
+  } else {
+    console.log(`${succeeded ? 'ok  ' : 'FAIL'} ${labels[index]}: ${result.gasUsed} gas, ${cost} USDC`)
+    if (!succeeded) console.log(`     ${result.error?.message}`)
+  }
+  if (succeeded === mustFail) failed = true
   if (index < steps.length) creationGas += result.gasUsed
 })
 console.log(`account creation in total: ${creationGas} gas, ${formatEther(creationGas * gasPrice)} USDC`)
-if (results.some((r) => r.status !== 'success')) process.exit(1)
+if (failed) process.exit(1)

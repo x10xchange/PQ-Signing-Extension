@@ -48,6 +48,14 @@ for (let i = 0; ; i++) {
   }
 }
 
+// The fork runs a plain EVM, without Arc's SLH-DSA precompile: put the
+// Solidity stand-in at its address. `scripts/preflight.ts` checks the real one.
+const artifact = (name) => JSON.parse(readFileSync(new URL(`../contracts/out/${name}.sol/${name}.json`, import.meta.url), 'utf8'))
+await test.setCode({
+  address: '0x1800000000000000000000000000000000000004',
+  bytecode: artifact('PrecompileStandIn').deployedBytecode.object,
+})
+
 const server = createServer((request, response) => {
   response.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync(new URL('./dapp.html', import.meta.url)))
 })
@@ -76,7 +84,7 @@ try {
     transport,
   })
   const counterAbi = parseAbi(['function count() view returns (uint256)', 'function lastCaller() view returns (address)'])
-  const counterCode = JSON.parse(readFileSync(new URL('../contracts/out/Counter.sol/Counter.json', import.meta.url), 'utf8')).bytecode.object
+  const counterCode = artifact('Counter').bytecode.object
   const { contractAddress: counter } = await reader.waitForTransactionReceipt({
     hash: await deployer.deployContract({ abi: counterAbi, bytecode: counterCode }),
   })
@@ -118,6 +126,7 @@ try {
   assert.deepEqual(owners, [signer])
   const creationCost = parseEther('1') - (await reader.getBalance({ address: sender }))
   console.log(`ok  account created; the Safe's only owner is the SLH-DSA signer (gas paid: ${formatEther(creationCost)} USDC)`)
+  // Gas of the steps below is not Arc's: here the stand-in does the signature check.
 
   // ---- A dapp ----
   const dapp = await context.newPage()
@@ -165,7 +174,7 @@ try {
   assert.equal(receipt.status, 'success')
   assert.equal(receipt.from.toLowerCase(), sender.toLowerCase())
   assert.equal((await reader.getBalance({ address: RECIPIENT })) - recipientBefore, parseEther('0.5'))
-  console.log(`ok  payment of 0.5 USDC from the Safe (gas used: ${receipt.gasUsed})`)
+  console.log('ok  payment of 0.5 USDC from the Safe')
 
   // A call to another contract: it must see the Safe as the caller.
   ;({ approval, result } = await withWindow('eth_sendTransaction', [{ from: safe, to: counter, data: '0xd09de08a' }]))
@@ -256,7 +265,7 @@ try {
   assert.equal(receipt.status, 'success')
   const [allowed] = await reader.readContract({ address: PERMIT2, abi: permit2Abi, functionName: 'allowance', args: [safe, counter, RECIPIENT] })
   assert.equal(allowed, 2n ** 160n - 1n)
-  console.log(`ok  typed data: the real Permit2 contract accepts the Safe's permit (gas used: ${receipt.gasUsed})`)
+  console.log("ok  typed data: the real Permit2 contract accepts the Safe's permit")
 
   // Typed data for another chain or another account is refused without a window.
   const pagesBefore = context.pages().length

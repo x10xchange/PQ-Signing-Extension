@@ -21,6 +21,7 @@ import {
   type DappMessage,
 } from './account.ts'
 import {
+  PUBLIC_KEY_FIELD,
   bytesToHex,
   keysFromPhrase,
   newPhrase,
@@ -47,18 +48,39 @@ const value = (id: string) => $<HTMLInputElement>(id).value
 const message = (error: unknown) => (error as { shortMessage?: string }).shortMessage ?? (error as Error).message
 
 const requestId = new URLSearchParams(location.search).get('request')
-const stored = (await chrome.storage.local.get(['vault', 'publicKey', 'senderAddress', 'rpcUrl', 'connected'])) as {
+const stored = (await chrome.storage.local.get(['vault', PUBLIC_KEY_FIELD, 'senderAddress', 'rpcUrl', 'connected'])) as {
   vault?: Vault
-  publicKey?: string
+  [PUBLIC_KEY_FIELD]?: string
   senderAddress?: Address
   rpcUrl?: string
   connected?: string[]
 }
+const storedPublicKey = stored[PUBLIC_KEY_FIELD]
 const rpcUrl = stored.rpcUrl ?? DEFAULT_RPC_URL
 
 if (requestId) await showApproval(requestId)
-else if (stored.vault && stored.publicKey) await showHome(stored.vault, stored.publicKey)
+else if (stored.vault && storedPublicKey) await showHome(stored.vault, storedPublicKey)
+else if (stored.vault) showUpdate(stored.vault)
 else showSetup()
+
+// ---- An install from a version that made the key another way ----
+
+/** The phrase is already stored: make the key again from it, as this version does. */
+function showUpdate(vault: Vault) {
+  $('update-form').addEventListener('submit', async (event) => {
+    event.preventDefault()
+    try {
+      const keys = keysFromPhrase(await openPhrase(vault, value('update-password')))
+      await chrome.storage.local.set({ [PUBLIC_KEY_FIELD]: bytesToHex(keys.publicKey) })
+      await chrome.storage.local.remove('publicKey') // the earlier version's key
+      keys.secretKey.fill(0)
+      location.reload()
+    } catch (error) {
+      $('update-error').textContent = message(error)
+    }
+  })
+  $('update').hidden = false
+}
 
 // ---- First-time setup ----
 
@@ -94,7 +116,7 @@ function showSetup() {
       const keys = keysFromPhrase(chosen)
       await chrome.storage.local.set({
         vault: await sealPhrase(chosen, password),
-        publicKey: bytesToHex(keys.publicKey),
+        [PUBLIC_KEY_FIELD]: bytesToHex(keys.publicKey),
         senderAddress: senderAccount(chosen).address,
       })
       keys.secretKey.fill(0)
@@ -170,7 +192,8 @@ async function showHome(vault: Vault, publicKey: string) {
 async function showApproval(id: string) {
   const key = storageKey(id)
   const pending = (await chrome.storage.session.get(key))[key] as PendingRequest | undefined
-  const { vault, publicKey } = stored
+  const { vault } = stored
+  const publicKey = storedPublicKey
   if (!pending || pending.status !== 'pending' || !vault || !publicKey) {
     $('closed').hidden = false
     return

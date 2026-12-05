@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {SlhDsaSha2128sVerifier} from "../src/SlhDsaSha2128sVerifier.sol";
 import {SlhDsaSafeSigner, SlhDsaSafeSignerFactory} from "../src/SlhDsaSafeSigner.sol";
+import {PrecompileStandIn} from "./PrecompileStandIn.sol";
 import {vm} from "./Vm.sol";
 
 interface ISafeProxyFactory {
@@ -40,16 +40,20 @@ interface ISafe {
     function nonce() external view returns (uint256);
 }
 
-/// A real Safe (v1.4.1, as deployed on Arc mainnet) whose owner is an
+/// A real Safe (v1.5.0, as deployed on Arc mainnet) whose owner is an
 /// SLH-DSA key. Runs on a fork of Arc; signatures come from the extension's
 /// code through ffi (test/sign-safe-tx.ts).
+///
+/// A fork does not have Arc's precompile, so PrecompileStandIn takes its
+/// place. `scripts/preflight.ts` runs the same flow on a real Arc node.
 contract SafeWithSlhDsaOwnerTest {
-    // Safe v1.4.1. The same addresses on every chain.
-    ISafeProxyFactory constant SAFE_FACTORY = ISafeProxyFactory(0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67);
-    address constant SAFE_SINGLETON = 0x29fcB43b46531BcA003ddC8FCB67FFE91900C762; // SafeL2
-    address constant FALLBACK_HANDLER = 0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99;
+    address constant PRECOMPILE = 0x1800000000000000000000000000000000000004;
+    // Safe v1.5.0. The same addresses on every chain.
+    ISafeProxyFactory constant SAFE_FACTORY = ISafeProxyFactory(0x14F2982D601c9458F93bd70B218933A6f8165e7b);
+    address constant SAFE_SINGLETON = 0xEdd160fEBBD92E350D4D398fb636302fccd67C7e; // SafeL2
+    address constant FALLBACK_HANDLER = 0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4;
     // The public key of the test phrase (extension/test/core.test.ts).
-    bytes32 constant PUBLIC_KEY = 0xe55cbc8a071351798641d375d9051bb287e410487feb54579be074e899605d9e;
+    bytes32 constant PUBLIC_KEY = 0x9feb56347e8b95e5c18e1879d3ecf3bd8aa1a5ce8e63e5240b7521b3648b8298;
 
     address payable constant RECIPIENT = payable(address(0xBEEF01));
     address constant WALLET = address(0xA11CE);
@@ -61,7 +65,8 @@ contract SafeWithSlhDsaOwnerTest {
 
     function setUp() public {
         vm.createSelectFork("arc");
-        SlhDsaSafeSignerFactory signers = new SlhDsaSafeSignerFactory(new SlhDsaSha2128sVerifier());
+        vm.etch(PRECOMPILE, address(new PrecompileStandIn()).code);
+        SlhDsaSafeSignerFactory signers = new SlhDsaSafeSignerFactory();
         address expectedSigner = signers.addressOf(PUBLIC_KEY);
         signer = signers.deploy(PUBLIC_KEY);
         require(address(signer) == expectedSigner, "signer address is not the predicted one");
@@ -104,6 +109,19 @@ contract SafeWithSlhDsaOwnerTest {
         slh[4000] ^= 0x01;
         vm.expectRevert();
         this.exec(RECIPIENT, 1 ether, "", pqOnly(slh));
+        require(RECIPIENT.balance == 0, "recipient was paid");
+    }
+
+    /// Without the precompile nothing is valid: not on a chain that has no
+    /// code at its address, and not where the call there fails.
+    function test_signer_refuses_everything_without_the_precompile() public {
+        bytes memory signatures = pqOnly(slhSign(RECIPIENT, 1 ether, ""));
+        vm.etch(PRECOMPILE, "");
+        vm.expectRevert();
+        this.exec(RECIPIENT, 1 ether, "", signatures);
+        vm.etch(PRECOMPILE, hex"ef"); // what a fork of Arc has there
+        vm.expectRevert();
+        this.exec(RECIPIENT, 1 ether, "", signatures);
         require(RECIPIENT.balance == 0, "recipient was paid");
     }
 

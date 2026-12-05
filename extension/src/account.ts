@@ -25,18 +25,19 @@ import {
   type Hex,
 } from 'viem'
 import { mnemonicToAccount } from 'viem/accounts'
-import { SIGNER_CODE, SIGNER_FACTORY_CODE, VERIFIER_CODE } from './bytecode.gen.ts'
-import { SAFE_MESSAGE_FIELDS, SAFE_TX_FIELDS } from './core.ts'
+import { SIGNER_CODE, SIGNER_FACTORY_CODE } from './bytecode.gen.ts'
+import { SAFE_MESSAGE_FIELDS, SAFE_TX_FIELDS, normalizePhrase } from './core.ts'
 
 export const DEFAULT_RPC_URL = 'https://rpc.mainnet.arc.io'
 
-// Safe v1.4.1. The same addresses on every chain; present on Arc mainnet.
-const SAFE_PROXY_FACTORY: Address = '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67'
-const SAFE_SINGLETON: Address = '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762' // SafeL2
-const SAFE_FALLBACK_HANDLER: Address = '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99'
+// Safe v1.5.0, the version Safe recommends on Arc. Canonical addresses from
+// Safe's deployment registry; the code on Arc mainnet matches its code hashes.
+const SAFE_PROXY_FACTORY: Address = '0x14F2982D601c9458F93bd70B218933A6f8165e7b'
+const SAFE_SINGLETON: Address = '0xEdd160fEBBD92E350D4D398fb636302fccd67C7e' // SafeL2
+const SAFE_FALLBACK_HANDLER: Address = '0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4' // CompatibilityFallbackHandler
 // keccak256(SafeProxy creation code || SAFE_SINGLETON), from the factory's
 // `proxyCreationCode()` on Arc mainnet.
-const SAFE_PROXY_INIT_CODE_HASH: Hex = '0xe298282cefe913ab5d282047161268a8222e4bd4ed106300c547894bbefd31ee'
+const SAFE_PROXY_INIT_CODE_HASH: Hex = '0xc00f8ed2d8e1bacf9a81836a956d9be01fbb50416bce76c09d18859e6bb6d223'
 // The deterministic deployment proxy: call it with salt || init code.
 const CREATE2_DEPLOYER: Address = '0x4e59b44847b379578588920cA78FbF26c0B4956C'
 const ZERO_SALT = pad('0x00', { size: 32 })
@@ -54,9 +55,7 @@ const SIGNER_FACTORY_ABI = parseAbi(['function deploy(bytes32 publicKey) returns
 const create2 = (from: Address, bytecode: Hex) =>
   getContractAddress({ opcode: 'CREATE2', from, salt: ZERO_SALT, bytecode })
 
-export const VERIFIER = create2(CREATE2_DEPLOYER, VERIFIER_CODE)
-const SIGNER_FACTORY_INIT = concatHex([SIGNER_FACTORY_CODE, encodeAbiParameters([{ type: 'address' }], [VERIFIER])])
-export const SIGNER_FACTORY = create2(CREATE2_DEPLOYER, SIGNER_FACTORY_INIT)
+export const SIGNER_FACTORY = create2(CREATE2_DEPLOYER, SIGNER_FACTORY_CODE)
 
 const safeInitializer = (signer: Address) =>
   encodeFunctionData({
@@ -68,10 +67,7 @@ const safeInitializer = (signer: Address) =>
 /** The signer contract and the Safe of an SLH-DSA public key (32 bytes, hex). */
 export function accountAddresses(publicKey: string) {
   const key = `0x${publicKey.replace(/^0x/, '')}` as Hex
-  const signer = create2(
-    SIGNER_FACTORY,
-    concatHex([SIGNER_CODE, encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [VERIFIER, key])]),
-  )
+  const signer = create2(SIGNER_FACTORY, concatHex([SIGNER_CODE, encodeAbiParameters([{ type: 'bytes32' }], [key])]))
   // SafeProxyFactory.createProxyWithNonce with nonce 0.
   const salt = keccak256(concatHex([keccak256(safeInitializer(signer)), ZERO_SALT]))
   const safe = getContractAddress({
@@ -84,7 +80,7 @@ export function accountAddresses(publicKey: string) {
 }
 
 /** The ECDSA wallet that pays gas. It has no rights over the Safe. */
-export const senderAccount = (phrase: string) => mnemonicToAccount(phrase.trim().split(/\s+/).join(' '))
+export const senderAccount = (phrase: string) => mnemonicToAccount(normalizePhrase(phrase))
 
 /** Clients for the chain behind `rpcUrl`; with a phrase, the sender wallet too. */
 export async function connect(rpcUrl: string, phrase?: string) {
@@ -111,11 +107,8 @@ export async function deploymentSteps(reader: Reader, publicKey: string): Promis
   const { key, signer, safe } = accountAddresses(publicKey)
   const missing = async (address: Address) => !(await reader.getCode({ address }))
   const steps: Step[] = []
-  if (await missing(VERIFIER)) {
-    steps.push({ label: 'signature verifier', to: CREATE2_DEPLOYER, data: concatHex([ZERO_SALT, VERIFIER_CODE]) })
-  }
   if (await missing(SIGNER_FACTORY)) {
-    steps.push({ label: 'signer factory', to: CREATE2_DEPLOYER, data: concatHex([ZERO_SALT, SIGNER_FACTORY_INIT]) })
+    steps.push({ label: 'signer factory', to: CREATE2_DEPLOYER, data: concatHex([ZERO_SALT, SIGNER_FACTORY_CODE]) })
   }
   if (await missing(signer)) {
     steps.push({

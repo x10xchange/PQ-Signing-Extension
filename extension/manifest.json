@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Extended PQ Signer",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Holds a post-quantum (SLH-DSA) key and co-signs owner actions of the Extended exchange.",
   "minimum_chrome_version": "116",
   "background": { "service_worker": "dist/background.js", "type": "module" },

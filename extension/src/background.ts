@@ -7,10 +7,10 @@
 // - any site, through the injected wallet provider (inpage.ts, relay.ts):
 //   connecting to the Safe and asking it to send transactions.
 import { DEFAULT_RPC_URL, accountAddresses, parseCall, parseDappMessage } from './account.ts'
-import { REQUEST_PREFIX, digestOf, parseRequest, storageKey, type PendingRequest } from './core.ts'
+import { PUBLIC_KEY_FIELD, REQUEST_PREFIX, digestOf, parseRequest, storageKey, type PendingRequest } from './core.ts'
 
 async function requirePublicKey(): Promise<string> {
-  const { publicKey } = await chrome.storage.local.get('publicKey')
+  const publicKey = (await chrome.storage.local.get(PUBLIC_KEY_FIELD))[PUBLIC_KEY_FIELD]
   if (typeof publicKey !== 'string') {
     await chrome.tabs.create({ url: 'ui.html' })
     throw new Error('The signer is not set up yet.')
@@ -101,14 +101,15 @@ async function forward(rpcUrl: string, method: string, params: unknown): Promise
 type RpcAnswer = { result: unknown } | { pending: string }
 
 async function handleRpc(method: string, params: unknown[], origin: string): Promise<RpcAnswer> {
-  const stored = await chrome.storage.local.get(['publicKey', 'connected', 'rpcUrl'])
+  const stored = await chrome.storage.local.get([PUBLIC_KEY_FIELD, 'connected', 'rpcUrl'])
   const rpcUrl = (stored.rpcUrl as string | undefined) ?? DEFAULT_RPC_URL
   const connected = ((stored.connected as string[] | undefined) ?? []).includes(origin)
-  const accounts = () => [accountAddresses(stored.publicKey as string).safe]
+  const publicKey = stored[PUBLIC_KEY_FIELD] as string | undefined
+  const accounts = () => [accountAddresses(publicKey as string).safe]
 
   switch (method) {
     case 'eth_accounts':
-      return { result: connected && stored.publicKey ? accounts() : [] }
+      return { result: connected && publicKey ? accounts() : [] }
 
     case 'eth_requestAccounts':
       await requirePublicKey()

@@ -6,7 +6,6 @@ import {
   POLICY,
   SAFE_MESSAGE_FIELDS,
   SAFE_TX_FIELDS,
-  SIGNING_CONTEXT,
   bytesToHex,
   digestOf,
   keysFromPhrase,
@@ -15,6 +14,7 @@ import {
   parseRequest,
   sealPhrase,
   sign,
+  signedMessage,
   verify,
   type Policy,
 } from '../src/core.ts'
@@ -66,14 +66,16 @@ test('the digest is the one perp-core checks', () => {
   assert.equal(bytesToHex(digestOf(parseRequest(rotate(), ENGINE))), ENGINE_DIGEST)
 })
 
-test('a phrase always gives the same key', () => {
-  // Pinned: a change here means existing phrases no longer recover their key.
+test('a phrase gives the key ERC-8499 specifies', () => {
+  // The draft's own test case: this phrase, no passphrase, account 0, key type
+  // SLH-DSA-SHA2-128s. A change here means phrases no longer recover their key.
   assert.equal(
     bytesToHex(keysFromPhrase(TEST_PHRASE).publicKey),
-    'e55cbc8a071351798641d375d9051bb287e410487feb54579be074e899605d9e',
+    '9feb56347e8b95e5c18e1879d3ecf3bd8aa1a5ce8e63e5240b7521b3648b8298',
   )
+  // Typed with other spacing and letter case, it is the same phrase.
   assert.deepEqual(
-    keysFromPhrase(`  ${TEST_PHRASE.replaceAll(' ', '\n')} `).publicKey,
+    keysFromPhrase(`  ${TEST_PHRASE.toUpperCase().replaceAll(' ', '\n')} `).publicKey,
     keysFromPhrase(TEST_PHRASE).publicKey,
   )
   assert.equal(keysFromPhrase(newPhrase()).publicKey.length, 32)
@@ -166,27 +168,30 @@ test('only hashed fields are shown', () => {
   assert.equal(bytesToHex(digestOf(parsed)), ENGINE_DIGEST)
 })
 
-test('signatures verify, and only under the context string', () => {
+test('signatures verify, and only with the label', () => {
   const keys = keysFromPhrase(TEST_PHRASE)
   const { digest, signature } = sign(parseRequest(rotate(), ENGINE), keys)
   assert.equal(signature.length, 7856)
   assert.ok(verify(signature, digest, keys.publicKey))
-  assert.ok(!slh.verify(signature, digest, keys.publicKey)) // empty context
+  // Plain FIPS 205 with an empty context over label || hash: what Arc's precompile checks.
+  assert.equal(bytesToHex(signedMessage(digest)), `${Buffer.from('extended-exchange/eip712/v2').toString('hex')}${ENGINE_DIGEST}`)
+  assert.ok(slh.verify(signature, signedMessage(digest), keys.publicKey))
+  assert.ok(!slh.verify(signature, digest, keys.publicKey)) // the hash alone
   digest[0] ^= 1
   assert.ok(!verify(signature, digest, keys.publicKey))
 })
 
 test('the committed vectors verify', () => {
   const ITEM = 64 + 7856
-  const check = (file: string, context: Uint8Array, count: number) => {
+  const check = (file: string, message: (digest: Uint8Array) => Uint8Array, count: number) => {
     const all = new Uint8Array(readFileSync(new URL(`../../vectors/${file}`, import.meta.url)))
     assert.equal(all.length, count * ITEM)
     for (let o = 0; o < all.length; o += ITEM) {
-      const [pk, msg, sig] = [all.subarray(o, o + 32), all.subarray(o + 32, o + 64), all.subarray(o + 64, o + ITEM)]
-      assert.ok(slh.verify(sig, msg, pk, { context }), `${file} item ${o / ITEM}`)
+      const [pk, digest, sig] = [all.subarray(o, o + 32), all.subarray(o + 32, o + 64), all.subarray(o + 64, o + ITEM)]
+      assert.ok(slh.verify(sig, message(digest), pk), `${file} item ${o / ITEM}`)
     }
   }
-  check('eip712-context.bin', SIGNING_CONTEXT, 4)
-  // Made by RustCrypto `slh-dsa` 0.1.0 with an empty context.
-  check('rustcrypto-empty-context.bin', new Uint8Array(), 8)
+  check('eip712-v2.bin', signedMessage, 4)
+  // Made by RustCrypto `slh-dsa` 0.1.0 over the 32 bytes alone.
+  check('rustcrypto-empty-context.bin', (digest) => digest, 8)
 })
