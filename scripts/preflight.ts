@@ -13,15 +13,19 @@ import {
   connect,
   deploymentSteps,
   execCalldata,
+  previewCall,
   safeTxTypedData,
   senderAccount,
+  verifiedSource,
 } from '../extension/src/account.ts'
 import { bytesToHex, keysFromPhrase, parseRequest, sign } from '../extension/src/core.ts'
 
 const TEST_PHRASE = `${'abandon '.repeat(23)}art`
 const RECIPIENT = '0x000000000000000000000000000000000000bEEF'
+const PERMIT2 = '0x000000000022D473030F116dDEE9F6B43aC78BA3'
 
-const { reader, chainId } = await connect(process.argv[2] ?? DEFAULT_RPC_URL)
+const rpcUrl = process.argv[2] ?? DEFAULT_RPC_URL
+const { reader, chainId } = await connect(rpcUrl)
 const keys = keysFromPhrase(TEST_PHRASE)
 const publicKey = bytesToHex(keys.publicKey)
 const { signer, safe } = accountAddresses(publicKey)
@@ -66,4 +70,24 @@ results.forEach((result, index) => {
   if (index < steps.length) creationGas += result.gasUsed
 })
 console.log(`account creation in total: ${creationGas} gas, ${formatEther(creationGas * gasPrice)} USDC`)
+
+// The approval window's two outside sources, asked as the extension asks
+// them: Sourcify for a contract's verified source, and a node for a test run.
+// (The test Safe holds nothing on the real chain, so its payment must fail.)
+const check = (ok: boolean, label: string, detail: string) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}: ${detail}`)
+  if (!ok) failed = true
+}
+const source = await verifiedSource(reader, chainId, PERMIT2)
+check(source?.name === 'Permit2', 'Sourcify names the Permit2 contract', source ? `${source.name}, ${source.exact ? 'exact' : 'partial'} match` : 'no answer')
+// Circle's tokens are proxies of an older kind: the source is that of the code behind them.
+for (const [token, address] of [['USDC', '0x3600000000000000000000000000000000000000'], ['EURC', '0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1']] as const) {
+  const behind = await verifiedSource(reader, chainId, address)
+  check(!!behind?.codeAt && behind.name.includes('FiatToken'), `Sourcify names ${token} through Circle's proxy`, behind ? `${behind.name} at ${behind.codeAt}` : 'no answer')
+}
+const testRun = (value: bigint) => previewCall(rpcUrl, { reader, chainId }, safe, { ...payment, value })
+const [[, nothing]] = await testRun(0n)
+check(nothing === 'None seen', 'test run of a call that moves nothing', nothing)
+const [[, unaffordable]] = await testRun(payment.value)
+check(unaffordable.includes('holds less USDC'), 'test run of a payment the account cannot afford', unaffordable)
 if (failed) process.exit(1)

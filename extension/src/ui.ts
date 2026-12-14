@@ -3,20 +3,23 @@
 // request is being signed.
 //
 // Everything a web page supplied is written with textContent, never as HTML.
-import { formatEther, type Address, type Hex } from 'viem'
+import { formatEther, type Address } from 'viem'
 import {
   DEFAULT_RPC_URL,
   accountAddresses,
   connect,
   contractSignature,
   deploymentSteps,
+  describeCall,
   execCalldata,
   parseCall,
   parseDappMessage,
+  previewCall,
   safeMessageTypedData,
   safeNonce,
   safeTxTypedData,
   senderAccount,
+  verifiedSource,
   type Call,
   type DappMessage,
 } from './account.ts'
@@ -71,7 +74,8 @@ function showUpdate(vault: Vault) {
     event.preventDefault()
     try {
       const keys = keysFromPhrase(await openPhrase(vault, value('update-password')))
-      await chrome.storage.local.set({ [PUBLIC_KEY_FIELD]: bytesToHex(keys.publicKey) })
+      // A changed key is another account: no site stays connected to it.
+      await chrome.storage.local.set({ [PUBLIC_KEY_FIELD]: bytesToHex(keys.publicKey), connected: [] })
       await chrome.storage.local.remove('publicKey') // the earlier version's key
       keys.secretKey.fill(0)
       location.reload()
@@ -257,8 +261,19 @@ async function showApproval(id: string) {
         call = parseCall(pending.payload)
         request = parseRequest(safeTxTypedData(chainId, safe, call, await safeNonce(reader, safe)))
         $('asks').textContent = 'asks your account to send a transaction.'
-        $('action-title').textContent = describeCall(call).title
-        showRows(describeCall(call).rows)
+        // Names from the contract's verified source and a test run on a node.
+        // Both only inform: neither can hold the window back for long.
+        const late = new Promise<string[][]>((resolve) =>
+          setTimeout(() => resolve([['Result', 'No test run: the node did not answer in time.']]), 6000),
+        )
+        const [view, preview] = await Promise.all([
+          describeCall(reader, call, (address) => verifiedSource(reader, chainId, address)),
+          Promise.race([previewCall(rpcUrl, { reader, chainId }, safe, call), late]),
+        ])
+        $('action-title').textContent = view.title
+        showRows(view.rows)
+        showRows(preview, 'preview-fields')
+        $('preview').hidden = false
       } else {
         const { method, params } = pending.payload as { method: string; params: unknown[] }
         dappMessage = parseDappMessage(method, params, safe, chainId)
@@ -326,33 +341,4 @@ async function showApproval(id: string) {
       fail(error)
     }
   })
-}
-
-/** A call in plain terms, as far as it can be read without trusting the page. */
-function describeCall(call: Call): { title: string; rows: string[][] } {
-  const selector = call.data.slice(0, 10)
-  const word = (index: number) => call.data.slice(10 + 64 * index, 74 + 64 * index)
-  const address = (index: number) => `0x${word(index).slice(24)}`
-  const amount = (index: number) => {
-    const units = BigInt(`0x${word(index)}`)
-    return units === 2n ** 256n - 1n ? 'Unlimited' : `${units} (in the token's smallest unit)`
-  }
-  const isTokenCall = call.data.length === 10 + 128 && call.value === 0n
-
-  if (call.data === '0x') {
-    return { title: 'Send USDC', rows: [['To', call.to], ['Amount', `${formatEther(call.value)} USDC`]] }
-  }
-  if (selector === '0xa9059cbb' && isTokenCall) {
-    return { title: 'Send tokens', rows: [['Token', call.to], ['To', address(0)], ['Amount', amount(1)]] }
-  }
-  if (selector === '0x095ea7b3' && isTokenCall) {
-    return {
-      title: 'Let a contract spend your tokens',
-      rows: [['Token', call.to], ['Spender', address(0)], ['Limit', amount(1)]],
-    }
-  }
-  return {
-    title: 'Call a contract',
-    rows: [['Contract', call.to], ['Function', selector as Hex], ['USDC sent with it', formatEther(call.value)]],
-  }
 }

@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { createPublicClient, createTestClient, createWalletClient, formatEther, http, parseAbi, parseEther } from 'viem'
+import { createPublicClient, createTestClient, createWalletClient, encodeFunctionData, formatEther, http, parseAbi, parseEther } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { accountAddresses, senderAccount } from '../extension/src/account.ts'
 import { bytesToHex, keysFromPhrase } from '../extension/src/core.ts'
@@ -146,6 +146,12 @@ try {
     await approval.waitForSelector('#approve:not([hidden])')
     return { approval, result }
   }
+  /** The approval window's text, which must hold every one of `texts`. */
+  const mustShow = async (window, ...texts) => {
+    const shown = await window.innerText('#approve')
+    for (const text of texts) assert.ok(shown.includes(text), `the window does not show "${text}". It shows:\n${shown}`)
+    return shown
+  }
 
   assert.deepEqual(await request('eth_accounts'), [])
   assert.deepEqual(await request('eth_sendTransaction', [{ to: RECIPIENT, value: '0x1' }]), { failed: 4100 })
@@ -165,8 +171,12 @@ try {
   ;({ approval, result } = await withWindow('eth_sendTransaction', [
     { from: safe, to: RECIPIENT, value: `0x${parseEther('0.5').toString(16)}` },
   ]))
-  const shown = await approval.innerText('#approve')
-  for (const text of ['Send USDC', '0.5 USDC', RECIPIENT]) assert.ok(shown.includes(text), `window does not show ${text}`)
+  const shown = await mustShow(approval, 'Send USDC', '0.5 USDC', RECIPIENT, 'The real result can differ')
+  // The test run of the call: anvil cannot do the one viem asks for (it
+  // refuses a simulated call without a recipient), so the window says that
+  // there is none and works without it. `scripts/preflight.ts` checks the
+  // test run on a real node.
+  assert.match(shown, /You send|No test run/)
   await shot(approval, 'send')
   await approval.fill('#approve-password', PASSWORD)
   await approval.click('#sign-button')
@@ -178,7 +188,8 @@ try {
 
   // A call to another contract: it must see the Safe as the caller.
   ;({ approval, result } = await withWindow('eth_sendTransaction', [{ from: safe, to: counter, data: '0xd09de08a' }]))
-  assert.ok((await approval.innerText('#approve')).includes('Call a contract'))
+  // This contract has no verified source: its address and the selector are all there is.
+  assert.ok(!(await mustShow(approval, 'Call a contract', '0xd09de08a')).includes('Sourcify'))
   await approval.fill('#approve-password', PASSWORD)
   await approval.click('#sign-button')
   receipt = await reader.waitForTransactionReceipt({ hash: await result })
@@ -187,12 +198,65 @@ try {
   assert.equal(await reader.readContract({ address: counter, abi: counterAbi, functionName: 'lastCaller' }), safe)
   console.log('ok  contract call: the other contract sees the Safe as its caller')
 
+  // A call to a contract with a verified source (the real Permit2; needs
+  // network access to Sourcify): the function and its arguments are named.
+  const PERMIT2 = '0x000000000022D473030F116dDEE9F6B43aC78BA3'
+  const permit2Abi = parseAbi([
+    'function approve(address token, address spender, uint160 amount, uint48 expiration)',
+    'function permit(address owner, ((address token, uint160 amount, uint48 expiration, uint48 nonce) details, address spender, uint256 sigDeadline) permitSingle, bytes signature)',
+    'function allowance(address owner, address token, address spender) view returns (uint160 amount, uint48 expiration, uint48 nonce)',
+  ])
+  const allow = encodeFunctionData({ abi: permit2Abi, functionName: 'approve', args: [counter, RECIPIENT, 1234n, 2_000_000_000] })
+  ;({ approval, result } = await withWindow('eth_sendTransaction', [{ from: safe, to: PERMIT2, data: allow }]))
+  await mustShow(approval, 'verified at Sourcify as Permit2', 'approve(address,address,uint160,uint48)', 'amount (uint160)', '1234')
+  await shot(approval, 'verified-call')
+  await approval.fill('#approve-password', PASSWORD)
+  await approval.click('#sign-button')
+  receipt = await reader.waitForTransactionReceipt({ hash: await result })
+  assert.equal(receipt.status, 'success')
+  const [granted] = await reader.readContract({ address: PERMIT2, abi: permit2Abi, functionName: 'allowance', args: [safe, counter, RECIPIENT] })
+  assert.equal(granted, 1234n)
+  console.log('ok  call to a verified contract: named from its source at Sourcify, and it does what was shown')
+
+  // Circle's tokens are proxies of an older kind, and the code behind them
+  // is verified. Moving 0 EURC from the Safe itself needs no allowance.
+  const EURC = '0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1'
+  const moveAbi = parseAbi(['function transferFrom(address from, address to, uint256 amount)'])
+  const move = encodeFunctionData({ abi: moveAbi, functionName: 'transferFrom', args: [safe, RECIPIENT, 0n] })
+  ;({ approval, result } = await withWindow('eth_sendTransaction', [{ from: safe, to: EURC, data: move }]))
+  await mustShow(approval, 'says it runs the code at', 'verified at Sourcify as FiatTokenV2_2', 'transferFrom(address,address,uint256)')
+  await shot(approval, 'proxy-call')
+  await approval.fill('#approve-password', PASSWORD)
+  await approval.click('#sign-button')
+  assert.equal((await reader.waitForTransactionReceipt({ hash: await result })).status, 'success')
+  console.log("ok  call to a token behind Circle's proxy: named from the verified source of the code behind it")
+
+  // Multicall3 has no verified source on Arc: its function gets the usual names.
+  const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11'
+  const batchAbi = parseAbi([
+    'struct Call3 { address target; bool allowFailure; bytes callData; }',
+    'function aggregate3(Call3[] calls) payable',
+  ])
+  const batch = encodeFunctionData({
+    abi: batchAbi,
+    functionName: 'aggregate3',
+    args: [[{ target: counter, allowFailure: false, callData: '0xd09de08a' }]],
+  })
+  ;({ approval, result } = await withWindow('eth_sendTransaction', [{ from: safe, to: MULTICALL3, data: batch }]))
+  await mustShow(approval, 'no verified source', 'aggregate3((address,bool,bytes)[])', 'calls[0].target (address)', '0xd09de08a')
+  await shot(approval, 'well-known-call')
+  await approval.fill('#approve-password', PASSWORD)
+  await approval.click('#sign-button')
+  assert.equal((await reader.waitForTransactionReceipt({ hash: await result })).status, 'success')
+  assert.equal(await reader.readContract({ address: counter, abi: counterAbi, functionName: 'count' }), 2n)
+  assert.equal(await reader.readContract({ address: counter, abi: counterAbi, functionName: 'lastCaller' }), MULTICALL3)
+  console.log('ok  call to a contract with no verified source: a well-known function gets its usual names')
+
   // A call that would fail is reported in the window and never sent; then Reject.
   const nonceBefore = await reader.getTransactionCount({ address: sender })
   const approve = `0x095ea7b3${'0'.repeat(24)}${RECIPIENT.slice(2)}${'f'.repeat(64)}` // approve(RECIPIENT, max) on a contract that has no such function
   ;({ approval, result } = await withWindow('eth_sendTransaction', [{ from: safe, to: counter, data: approve }]))
-  const warning = await approval.innerText('#approve')
-  for (const text of ['Let a contract spend your tokens', 'Unlimited']) assert.ok(warning.includes(text), `window does not show ${text}`)
+  await mustShow(approval, 'Let a contract spend your tokens', 'Unlimited')
   await shot(approval, 'token-approval')
   await approval.fill('#approve-password', PASSWORD)
   await approval.click('#sign-button')
@@ -213,7 +277,6 @@ try {
 
   // Typed data, as Uniswap asks for it: a Permit2 permit. The real Permit2
   // contract on the fork must accept the signature.
-  const PERMIT2 = '0x000000000022D473030F116dDEE9F6B43aC78BA3'
   const now = (await reader.getBlock()).timestamp
   const permit = {
     details: { token: counter, amount: (2n ** 160n - 1n).toString(), expiration: (now + 2_592_000n).toString(), nonce: 0 },
@@ -244,17 +307,10 @@ try {
     message: permit,
   }
   ;({ approval, result } = await withWindow('eth_signTypedData_v4', [safe, JSON.stringify(typedData)]))
-  const permitShown = await approval.innerText('#approve')
-  for (const shownText of ['Sign: PermitSingle', 'Permit2', '(unlimited)', RECIPIENT, 'details.token']) {
-    assert.ok(permitShown.includes(shownText), `window does not show ${shownText}`)
-  }
+  await mustShow(approval, 'Sign: PermitSingle', 'Permit2', '(unlimited)', RECIPIENT, 'details.token')
   await shot(approval, 'permit')
   await approval.fill('#approve-password', PASSWORD)
   await approval.click('#sign-button')
-  const permit2Abi = parseAbi([
-    'function permit(address owner, ((address token, uint160 amount, uint48 expiration, uint48 nonce) details, address spender, uint256 sigDeadline) permitSingle, bytes signature)',
-    'function allowance(address owner, address token, address spender) view returns (uint160 amount, uint48 expiration, uint48 nonce)',
-  ])
   const permitHash = await deployer.writeContract({
     address: PERMIT2,
     abi: permit2Abi,

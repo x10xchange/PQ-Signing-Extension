@@ -138,7 +138,10 @@ try {
   // An install from a version that made the key another way: it stored the
   // phrase, and its public key under another name. The password is enough.
   await worker.evaluate(
-    (field) => chrome.storage.local.remove(field).then(() => chrome.storage.local.set({ publicKey: '00'.repeat(32) })),
+    (field) =>
+      chrome.storage.local
+        .remove(field)
+        .then(() => chrome.storage.local.set({ publicKey: '00'.repeat(32), connected: ['https://example.org'] })),
     PUBLIC_KEY_FIELD,
   )
   await assert.rejects(call('getPublicKey'), /not set up/)
@@ -151,6 +154,8 @@ try {
   await setup.click('#update-form button[type=submit]')
   await setup.waitForSelector('#home:not([hidden])')
   assert.equal(await call('getPublicKey'), `0x${bytesToHex(keys.publicKey)}`)
+  // The key changed, so the account did: no site stays connected to it.
+  assert.deepEqual(await worker.evaluate(() => chrome.storage.local.get('connected')), { connected: [] })
   console.log('ok  an install with a key from an earlier version updates with the password alone')
 } finally {
   await context.close()
